@@ -629,7 +629,7 @@
   (function() {
     'use strict';
 
-    // ==================== CONSTANTS & DEFAULT DATA (ArmPlan v2.1.5) ====================
+    // ==================== CONSTANTS & DEFAULT DATA (ArmPlan v2.1.6) ====================
     const STORAGE_KEY = 'armplan_zheka_state_v1';
     const IDB_NAME = 'ArmPlanZhekaDB';
     const IDB_STORE = 'kv';
@@ -745,7 +745,8 @@
           compDate: '2027-03-15',
           elbowCare: { R: false, L: false },
           soundEnabled: true,
-          autoMusic: true
+          autoMusic: true,
+          sameWeightSameReps: true
         },
         equipment: JSON.parse(JSON.stringify(DEFAULT_EQUIPMENT)),
         exercises: JSON.parse(JSON.stringify(DEFAULT_EXERCISES)),
@@ -895,7 +896,8 @@
         compDate: rawSettings.compDate || '2027-03-15',
         elbowCare,
         soundEnabled: rawSettings.soundEnabled !== false,
-        autoMusic: rawSettings.autoMusic !== false
+        autoMusic: rawSettings.autoMusic !== false,
+        sameWeightSameReps: rawSettings.sameWeightSameReps !== false
       };
 
       const equipment = Object.assign({}, def.equipment, raw.equipment || {});
@@ -969,6 +971,14 @@
       if (oldVer < APP_STATE_VERSION) {
         merged.activeSession = null;
         merged.drafts = {};
+      } else if (rawSettings.sameWeightSameReps === undefined && merged.drafts) {
+        // v2.1.6: refresh only untouched drafts so equal-rep sets immediately get equal weights
+        for (const k of Object.keys(merged.drafts)) {
+          const d = merged.drafts[k];
+          if (!d || !d.sets || (!d.sets.some(s => s.done) && !(d.extraLog && d.extraLog.length))) {
+            delete merged.drafts[k];
+          }
+        }
       }
       return merged;
     }
@@ -1208,8 +1218,11 @@
 
       // 3. STANDARD WEIGHT EXERCISES
       const is42 = state.settings.heavyScheme === '8-6-6-4-2';
+      const sameRepW = state.settings.sameWeightSameReps !== false;
       const basePeakReps = is42 ? 2 : 3;
-      const heavyRatios = is42 ? [0.64, 0.76, 0.83, 0.92, 1.00] : [0.65, 0.78, 0.85, 0.95, 1.00];
+      const heavyRatios = is42
+        ? (sameRepW ? [0.64, 0.80, 0.80, 0.92, 1.00] : [0.64, 0.76, 0.83, 0.92, 1.00])
+        : (sameRepW ? [0.65, 0.80, 0.80, 1.00, 1.00] : [0.65, 0.78, 0.85, 0.95, 1.00]);
 
       let schemeReps, ratios, modeLabel;
       if (weekType === 'heavy') {
@@ -1219,11 +1232,11 @@
         modeLabel = deloadMode === 'every4' ? `Тяжёлая (${cycleIdx}/3) · ${state.settings.heavyScheme}` : `Тяжёлая · ${state.settings.heavyScheme}`;
       } else if (deloadMode === 'light') {
         schemeReps = [10, 10, 10, 8, 8];
-        ratios = [0.54, 0.57, 0.60, 0.63, 0.65];
+        ratios = sameRepW ? [0.55, 0.55, 0.55, 0.63, 0.63] : [0.54, 0.57, 0.60, 0.63, 0.65];
         modeLabel = 'Бережная · 50–60%';
       } else {
         schemeReps = [10, 10, 8, 8];
-        ratios = [0.71, 0.76, 0.80, 0.85];
+        ratios = sameRepW ? [0.73, 0.73, 0.83, 0.83] : [0.71, 0.76, 0.80, 0.85];
         modeLabel = deloadMode === 'every4' ? 'Разгрузка 3+1 · 10-10-8-8' : 'Лёгкая · 10-10-8-8';
       }
 
@@ -1335,7 +1348,7 @@
         } else if (lastAny && lastAny.sets && lastAny.sets.length) {
           const best = getBestPeakFromRecord(lastAny);
           if (best.weight > 0) {
-            const div = lastAny.deloadMode === 'light' ? 0.65 : 0.85;
+            const div = lastAny.deloadMode === 'light' ? (sameRepW ? 0.63 : 0.65) : (sameRepW ? 0.83 : 0.85);
             startPeakW = snapWeight(best.weight / div, equip).weight;
           }
         }
@@ -1679,11 +1692,18 @@
     function cascadeRemainingWeights(draft, idx, oldW, newW, stepDir, equip) {
       const delta = round2(newW - oldW);
       if (Math.abs(delta) < 0.01) return;
+      const sameRepW = state.settings.sameWeightSameReps !== false;
       let prevW = newW;
       for (let i = idx + 1; i < draft.sets.length; i++) {
         const s = draft.sets[i];
         if (s.done) {
           prevW = Number(s.weight) || prevW;
+          continue;
+        }
+        const prevS = draft.sets[i - 1];
+        if (sameRepW && prevS && !s.sec && !prevS.sec && s.reps === prevS.reps) {
+          s.weight = Math.max(0, round2(prevW));
+          prevW = s.weight;
           continue;
         }
         const curW = Number(s.weight) || 0;
@@ -2094,7 +2114,7 @@
         subHtml = `<div class="top-sub light"><span class="top-dot"></span>${daysLeft !== null && daysLeft >= 0 ? `До старта: ${daysLeft} дн.` : 'Дневник силы'}</div>`;
         title = 'Прогресс';
       } else if (ui.tab === 'gym') {
-        subHtml = `<div class="top-sub" style="color:var(--blue);">ArmPlan v2.1.5</div>`;
+        subHtml = `<div class="top-sub" style="color:var(--blue);">ArmPlan v2.1.6</div>`;
         title = 'Настройки и зал';
       }
 
@@ -3337,6 +3357,13 @@
                 <button class="${state.settings.heavyScheme === '8-6-6-4-2' ? 'active' : ''}" data-action="set-scheme" data-val="8-6-6-4-2">8-6-6-4-2</button>
               </div>
             </div>
+            <div style="border-top:1px solid var(--border-soft); margin-top:12px; padding-top:12px; margin-bottom:12px;">
+              <div class="row-between">
+                <span class="small" style="font-weight:700;">Одинаковый вес на одинаковых повторах</span>
+                <input type="checkbox" ${state.settings.sameWeightSameReps !== false ? 'checked' : ''} data-action="set-same-rep-weight" style="width:20px; height:20px; accent-color:var(--blue);" />
+              </div>
+              <div class="tiny muted mt-4">На 6→6, 3→3 и в лёгкой неделе (10→10, 8→8) вес держится ровным и не меняется между парными подходами.</div>
+            </div>
             <div class="mb-12">
               <div class="field-lbl">С какой недели начинать (Неделя 1)</div>
               <div class="seg" style="grid-template-columns:1fr 1fr;">
@@ -4330,6 +4357,13 @@
       else if (act === 'set-comp') { state.settings.compDate = el.value; saveState(); render(); }
       else if (act === 'set-sound') { state.settings.soundEnabled = Boolean(el.checked); saveState(); }
       else if (act === 'set-auto-music') { state.settings.autoMusic = Boolean(el.checked); saveState(); render(); }
+      else if (act === 'set-same-rep-weight') {
+        state.settings.sameWeightSameReps = Boolean(el.checked);
+        clearUntouchedDraftsFor(null);
+        saveState();
+        showToast(state.settings.sameWeightSameReps ? 'Одинаковый вес на парных подходах' : 'Плавный рост веса на каждом подходе');
+        render();
+      }
       else if (act === 'upd-equip') {
         const eq = state.equipment[el.dataset.id];
         if (!eq) return;
