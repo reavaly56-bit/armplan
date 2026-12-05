@@ -915,6 +915,74 @@
     .day-toggle-btn.active {
       background: var(--blue); border-color: var(--blue); color: #FFFFFF;
     }
+
+    /* Edit History Sheet */
+    .hist-edit-btn {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 4px 8px; border-radius: 8px; flex-shrink: 0;
+      background: var(--surface-2); border: 1px solid var(--border);
+      color: var(--text-2); font-size: 11.5px; font-weight: 700;
+      line-height: 1;
+    }
+    .hist-edit-btn:active { opacity: 0.7; }
+    .eh-set-row {
+      display: flex; align-items: center; gap: 6px;
+      padding: 7px 8px; background: var(--surface-2);
+      border: 1px solid var(--border-soft); border-radius: 12px; margin-bottom: 6px;
+    }
+    .eh-idx {
+      width: 22px; font-size: 12px; font-weight: 800;
+      color: var(--muted); text-align: center; flex-shrink: 0;
+    }
+    .eh-step-btn {
+      width: 32px; height: 36px; border-radius: 9px; flex-shrink: 0;
+      background: var(--surface); border: 1px solid var(--border);
+      font-size: 16px; font-weight: 800; color: var(--text);
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .eh-step-btn:active { background: var(--seg-bg); }
+    .eh-inp-w {
+      flex: 1; min-width: 56px; height: 36px; border-radius: 9px;
+      text-align: center; font-size: 14.5px; font-weight: 800; padding: 0 4px;
+      background: var(--surface); border: 1px solid var(--border);
+      color: var(--text); font-variant-numeric: tabular-nums;
+    }
+    .eh-inp-r {
+      width: 52px; height: 36px; border-radius: 9px; flex-shrink: 0;
+      text-align: center; font-size: 14px; font-weight: 800; padding: 0 4px;
+      background: var(--surface); border: 1px solid var(--border);
+      color: var(--text); font-variant-numeric: tabular-nums;
+    }
+    .eh-unit { font-size: 11.5px; color: var(--muted); font-weight: 700; flex-shrink: 0; }
+    .eh-del-btn {
+      width: 26px; height: 36px; border-radius: 8px; flex-shrink: 0;
+      color: var(--muted); font-size: 16px; font-weight: 700;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .eh-meta-grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 8px; margin-bottom: 10px; }
+    .eh-week-box {
+      display: flex; align-items: center; justify-content: space-between; gap: 4px;
+      height: 38px; padding: 0 4px; border-radius: 10px;
+      background: var(--surface-2); border: 1px solid var(--border);
+    }
+    .eh-date-inp {
+      width: 100%; height: 38px; border-radius: 10px; padding: 0 10px;
+      background: var(--surface-2); border: 1px solid var(--border);
+      color: var(--text); font-size: 13px; font-weight: 700;
+    }
+    [data-theme="dark"] .eh-date-inp { color-scheme: dark; }
+    .eh-note-inp {
+      width: 100%; height: 40px; border-radius: 10px; padding: 0 12px;
+      background: var(--surface-2); border: 1px solid var(--border);
+      color: var(--text); font-size: 13.5px; font-weight: 500;
+    }
+    .eh-note-inp::placeholder { color: var(--muted); }
+    .eh-feel-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 10px; }
+    .eh-feel-btn {
+      min-height: 34px; border-radius: 9px; font-size: 11.5px; font-weight: 700;
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
+    }
+    .eh-feel-btn.active { background: var(--blue-bg); border-color: var(--blue-border); color: var(--blue-text); }
   </style>
 </head>
 <body>
@@ -926,7 +994,7 @@
   (function() {
     'use strict';
 
-    // ==================== CONSTANTS & DEFAULT DATA (ArmPlan v2.2.1) ====================
+    // ==================== CONSTANTS & DEFAULT DATA (ArmPlan v2.2.2) ====================
     const STORAGE_KEY = 'armplan_zheka_state_v1';
     const IDB_NAME = 'ArmPlanZhekaDB';
     const IDB_STORE = 'kv';
@@ -2766,7 +2834,7 @@
         subHtml = `<div class="top-sub light"><span class="top-dot"></span>${daysLeft !== null && daysLeft >= 0 ? `До старта: ${daysLeft} дн.` : 'Дневник силы'}</div>`;
         title = 'Прогресс';
       } else if (ui.tab === 'gym') {
-        subHtml = `<div class="top-sub" style="color:var(--blue);">ArmPlan v2.2.1</div>`;
+        subHtml = `<div class="top-sub" style="color:var(--blue);">ArmPlan v2.2.2</div>`;
         title = 'Настройки и зал';
       }
 
@@ -4408,6 +4476,7 @@
               </div>
               <div class="row" style="gap:6px;">
                 ${rightMeta}
+                <button class="hist-edit-btn" data-action="open-edit-hist" data-ids="${s.ids.join(',')}" title="Изменить результат">${ICONS.edit}<span>Изм.</span></button>
                 <button class="tiny muted" style="padding:2px 5px;" data-action="del-ex-sess" data-ids="${s.ids.join(',')}" title="Удалить запись">✕</button>
               </div>
             </div>
@@ -4783,7 +4852,10 @@
                       <div class="hist-ex-inner">
                         <div class="hist-ex-top">
                           <span class="hist-ex-title" data-action="open-prog-detail" data-id="${esc(exIt.exId)}">${esc(exIt.name)}</span>
-                          ${prTag}
+                          <div class="row" style="gap:6px; flex-shrink:0;">
+                            ${prTag}
+                            <button class="hist-edit-btn" data-action="open-edit-hist" data-ids="${exIt.ids.join(',')}" title="Изменить результат">${ICONS.edit}</button>
+                          </div>
                         </div>
                         ${lines}
                         ${exIt.elbowCared ? '<div class="tiny muted mt-4">Бережный режим локтя (−20%)</div>' : ''}
@@ -5159,6 +5231,193 @@
       }).join('');
     }
 
+    function getEditWeightStep(equipId) {
+      const eq = getEquip(equipId);
+      if (eq && eq.mode === 'step' && Number(eq.step) > 0) return round2(Number(eq.step));
+      return 2.5;
+    }
+
+    function openEditHistorySheet(idsStr) {
+      const idList = String(idsStr || '').split(',').filter(Boolean);
+      if (!idList.length) return;
+      const idSet = new Set(idList);
+      const recs = state.history.filter(h => idSet.has(h.id));
+      if (!recs.length) return;
+
+      const base = recs[0];
+      const ex = getExerciseById(base.exerciseId);
+      const recR = recs.find(r => r.hand === 'R') || null;
+      const recL = recs.find(r => r.hand === 'L') || null;
+      const recBoth = recs.find(r => r.hand !== 'R' && r.hand !== 'L') || null;
+      const isUni = Boolean((ex && ex.hands === 'uni') || recR || recL);
+      const exType = ex ? ex.type : (base.type || 'weight');
+
+      const cloneSets = (arr) => (arr && arr.length ? arr : [{ weight: 0, reps: 8, sec: 15, feel: 'ok', done: true }]).map(s => ({
+        weight: round2(Number(s.weight) || 0),
+        reps: Math.max(0, parseInt(s.reps, 10) || 0),
+        sec: s.sec ? Math.max(1, parseInt(s.sec, 10) || 15) : (exType === 'static' ? 15 : null),
+        feel: s.feel || 'ok',
+        done: true
+      }));
+
+      ui.sheet = {
+        kind: 'edit-hist',
+        exId: base.exerciseId,
+        exName: ex ? ex.name : (base.exerciseName || 'Упражнение'),
+        type: exType,
+        equipId: ex ? ex.equipId : (base.equipId || 'plates'),
+        deloadMode: ex ? (ex.deloadMode || 'working') : (base.deloadMode || 'working'),
+        elbowRisk: Boolean(ex && ex.elbowRisk),
+        isUni,
+        day: Number(base.day) || (ex ? ex.day : 1) || 1,
+        origDate: base.date || '',
+        date: base.date || new Date().toISOString().slice(0, 10),
+        week: Math.max(1, parseInt(base.week, 10) || 1),
+        weekType: base.weekType || (ex ? getEffectiveWeekType(ex, base.week || 1) : 'heavy'),
+        effort: base.effort || 'ok',
+        elbowCared: Boolean(recs.some(r => r.elbowCared)),
+        note: (recs.find(r => r.note) || {}).note || '',
+        activeHand: isUni ? (recR ? 'R' : 'L') : 'both',
+        recIds: {
+          R: recR ? recR.id : null,
+          L: recL ? recL.id : null,
+          both: recBoth ? recBoth.id : null
+        },
+        setsByHand: {
+          R: recR ? cloneSets(recR.sets) : null,
+          L: recL ? cloneSets(recL.sets) : null,
+          both: recBoth ? cloneSets(recBoth.sets) : (!isUni ? cloneSets(base.sets) : null)
+        }
+      };
+      renderSheet();
+    }
+
+    function updateEditHistTabLabels() {
+      const sh = ui.sheet;
+      if (!sh || sh.kind !== 'edit-hist' || !sh.isUni) return;
+      const fmtH = (arr) => {
+        if (!arr || !arr.length) return 'нет';
+        if (sh.type === 'warmup') return `${arr.length} подх.`;
+        const b = getBestPeakFromRecord({ sets: arr });
+        if (b.weight <= 0) return '—';
+        return sh.type === 'static' ? `${fmtKg(b.weight)}×${b.sec || 15}с` : `${fmtKg(b.weight)}×${b.reps}`;
+      };
+      const elR = document.getElementById('eh-hand-lbl-R');
+      const elL = document.getElementById('eh-hand-lbl-L');
+      if (elR) elR.textContent = `Правая · ${fmtH(sh.setsByHand.R)}`;
+      if (elL) elL.textContent = `Левая · ${fmtH(sh.setsByHand.L)}`;
+    }
+
+    function saveEditHistorySheet() {
+      const sh = ui.sheet;
+      if (!sh || sh.kind !== 'edit-hist') return;
+
+      // Sync any currently rendered input values as a safety net
+      document.querySelectorAll('#sheet-root [data-action="eh-w"]').forEach(inp => {
+        const idx = parseInt(inp.dataset.idx, 10);
+        const arr = sh.setsByHand[sh.activeHand];
+        if (arr && arr[idx]) {
+          const v = parseFloat(String(inp.value).replace(',', '.'));
+          if (!isNaN(v) && v >= 0) arr[idx].weight = round2(v);
+        }
+      });
+      document.querySelectorAll('#sheet-root [data-action="eh-r"]').forEach(inp => {
+        const idx = parseInt(inp.dataset.idx, 10);
+        const arr = sh.setsByHand[sh.activeHand];
+        if (arr && arr[idx]) {
+          const v = parseInt(inp.value, 10);
+          if (!isNaN(v) && v >= 0) {
+            if (sh.type === 'static') arr[idx].sec = Math.max(1, v);
+            else arr[idx].reps = v;
+          }
+        }
+      });
+      const noteEl = document.getElementById('eh-note-inp');
+      if (noteEl) sh.note = noteEl.value;
+      const dateEl = document.getElementById('eh-date-inp');
+      if (dateEl && dateEl.value) sh.date = dateEl.value;
+
+      const isStatic = sh.type === 'static';
+      const isWarmup = sh.type === 'warmup';
+      const ex = getExerciseById(sh.exId);
+      const equip = getEquip(sh.equipId);
+      const handsToSave = sh.isUni ? ['R', 'L'] : ['both'];
+
+      let parsedDateTs = null;
+      if (sh.date && sh.date !== sh.origDate) {
+        const parts = sh.date.split('-').map(n => parseInt(n, 10));
+        if (parts.length === 3 && !parts.some(isNaN)) {
+          parsedDateTs = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0).getTime();
+        }
+      }
+
+      const refRec = state.history.find(h => h.id === sh.recIds.R || h.id === sh.recIds.L || h.id === sh.recIds.both);
+      const baseTs = parsedDateTs || (refRec && refRec.ts) || Date.now();
+      const effWeekType = isWarmup ? 'warmup' : (sh.weekType === 'light' ? 'light' : 'heavy');
+      const cleanNote = (sh.note || '').trim();
+
+      for (const h of handsToSave) {
+        const rawSets = sh.setsByHand[h];
+        if (!rawSets || !rawSets.length) continue;
+
+        const normSets = rawSets.map(s => ({
+          weight: isWarmup ? 0 : round2(Math.max(0, Number(s.weight) || 0)),
+          reps: isStatic ? 1 : Math.max(0, parseInt(s.reps, 10) || 0),
+          sec: isStatic ? Math.max(1, parseInt(s.sec, 10) || 15) : null,
+          feel: s.feel || 'ok',
+          done: true
+        }));
+
+        const best = getBestPeakFromRecord({ sets: normSets });
+        const recId = sh.recIds[h];
+        const existing = recId ? state.history.find(x => x.id === recId) : null;
+
+        if (existing) {
+          existing.sets = normSets;
+          existing.bestWeight = best.weight;
+          existing.bestReps = best.reps;
+          existing.week = sh.week;
+          existing.weekType = effWeekType;
+          existing.date = sh.date || existing.date;
+          if (parsedDateTs) existing.ts = parsedDateTs + (h === 'L' ? 1000 : 0);
+          existing.effort = isWarmup ? 'ok' : sh.effort;
+          existing.elbowCared = Boolean(sh.elbowCared);
+          existing.note = cleanNote;
+        } else {
+          state.history.push({
+            id: 'rec_' + Date.now() + '_' + h + '_' + Math.random().toString(36).slice(2, 5),
+            date: sh.date || new Date().toISOString().slice(0, 10),
+            ts: baseTs + (h === 'L' ? 1000 : 0),
+            week: sh.week,
+            weekType: effWeekType,
+            deloadMode: sh.deloadMode || 'working',
+            day: sh.day,
+            exerciseId: sh.exId,
+            exerciseName: ex ? ex.name : sh.exName,
+            equipId: sh.equipId,
+            equipName: equip ? equip.name : '',
+            hand: h,
+            type: sh.type,
+            sets: normSets,
+            plannedPeakW: 0,
+            plannedPeakReps: 0,
+            bestWeight: best.weight,
+            bestReps: best.reps,
+            effort: isWarmup ? 'ok' : sh.effort,
+            elbowCared: Boolean(sh.elbowCared),
+            note: cleanNote
+          });
+        }
+      }
+
+      clearUntouchedDraftsFor(sh.exId);
+      saveState();
+      ui.sheet = null;
+      renderSheet();
+      showToast('Результат обновлён');
+      render();
+    }
+
     function renderSheet() {
       const root = document.getElementById('sheet-root');
       if (!root) return;
@@ -5294,6 +5553,121 @@
           </div>
           <div class="tiny muted mb-12">Можно выбрать один или несколько дней — история и рабочие веса везде будут общими.</div>
           <button class="btn btn-primary btn-block" data-action="close-sheet">Готово</button>
+        `;
+      } else if (sh.kind === 'edit-hist') {
+        const isStatic = sh.type === 'static';
+        const isWarmup = sh.type === 'warmup';
+        const step = getEditWeightStep(sh.equipId);
+        const curSets = sh.setsByHand[sh.activeHand];
+        const otherHand = sh.activeHand === 'R' ? 'L' : 'R';
+        const fmtPeakTab = (arr) => {
+          if (!arr || !arr.length) return 'нет';
+          if (isWarmup) return `${arr.length} подх.`;
+          const b = getBestPeakFromRecord({ sets: arr });
+          if (b.weight <= 0) return '—';
+          return isStatic ? `${fmtKg(b.weight)}×${b.sec || 15}с` : `${fmtKg(b.weight)}×${b.reps}`;
+        };
+
+        const handTabsHtml = sh.isUni ? `
+          <div class="seg mb-8" style="grid-template-columns:1fr 1fr;">
+            <button id="eh-hand-lbl-R" class="${sh.activeHand === 'R' ? 'active' : ''}" data-action="eh-hand" data-val="R">Правая · ${esc(fmtPeakTab(sh.setsByHand.R))}</button>
+            <button id="eh-hand-lbl-L" class="${sh.activeHand === 'L' ? 'active' : ''}" data-action="eh-hand" data-val="L">Левая · ${esc(fmtPeakTab(sh.setsByHand.L))}</button>
+          </div>
+        ` : '';
+
+        let setsBlockHtml = '';
+        if (!curSets) {
+          setsBlockHtml = `
+            <div class="card card-tight mb-8" style="text-align:center; padding:16px 12px;">
+              <div class="small muted mb-8">Для ${sh.activeHand === 'R' ? 'правой' : 'левой'} руки в этой тренировке нет записи.</div>
+              <button class="btn btn-sm btn-blue" data-action="eh-init-hand">+ Добавить ${sh.activeHand === 'R' ? 'правую' : 'левую'} руку</button>
+            </div>
+          `;
+        } else {
+          setsBlockHtml = `
+            <div class="row-between mb-8">
+              <div class="field-lbl" style="margin:0;">Подходы (${curSets.length})${!isWarmup ? ` · шаг ±${fmtKg(step)} кг` : ''}</div>
+              ${sh.isUni ? `<button class="tiny" style="color:var(--blue-text); font-weight:700;" data-action="eh-copy-hand">Копировать ${sh.activeHand === 'R' ? 'П → Л' : 'Л → П'}</button>` : ''}
+            </div>
+            ${curSets.map((s, idx) => `
+              <div class="eh-set-row">
+                <span class="eh-idx">#${idx + 1}</span>
+                ${!isWarmup ? `
+                  <button class="eh-step-btn" data-action="eh-step-w" data-idx="${idx}" data-dir="-1" aria-label="Уменьшить вес">−</button>
+                  <input class="eh-inp-w" type="number" step="any" inputmode="decimal" value="${s.weight}" data-action="eh-w" data-idx="${idx}" aria-label="Вес" />
+                  <button class="eh-step-btn" data-action="eh-step-w" data-idx="${idx}" data-dir="1" aria-label="Увеличить вес">+</button>
+                  <span class="eh-unit">×</span>
+                ` : ''}
+                <input class="eh-inp-r" type="number" inputmode="numeric" value="${isStatic ? (s.sec || 15) : s.reps}" data-action="eh-r" data-idx="${idx}" aria-label="${isStatic ? 'Секунды' : 'Повторы'}" />
+                <span class="eh-unit">${isStatic ? 'с' : 'повт'}</span>
+                ${curSets.length > 1 ? `<button class="eh-del-btn" data-action="eh-del-set" data-idx="${idx}" title="Удалить подход">×</button>` : ''}
+              </div>
+            `).join('')}
+            <button class="btn btn-xs btn-block mb-12" data-action="eh-add-set">+ Добавить подход</button>
+          `;
+        }
+
+        const feels = [
+          { id: 'easy', lbl: 'Легко' },
+          { id: 'ok', lbl: 'Норм' },
+          { id: 'hard', lbl: 'Еле-еле' },
+          { id: 'fail', lbl: 'Не пошло' }
+        ];
+
+        inner = `
+          <div class="sheet-head">
+            <div style="min-width:0;">
+              <div class="sheet-title">Изменить результат</div>
+              <div class="sheet-sub">${esc(sh.exName)} · День ${sh.day}</div>
+            </div>
+            <button class="sheet-close" data-action="close-sheet" aria-label="Закрыть">×</button>
+          </div>
+
+          <div id="eh-scroll" class="sheet-scroll">
+            ${!isWarmup ? `
+              <div class="field-lbl">Тип недели</div>
+              <div class="seg seg-accent mb-12" style="grid-template-columns:1fr 1fr;">
+                <button class="${sh.weekType === 'heavy' ? 'active' : ''}" data-action="eh-wtype" data-val="heavy">Тяжёлая</button>
+                <button class="${sh.weekType === 'light' ? 'active' : ''}" data-action="eh-wtype" data-val="light">Лёгкая</button>
+              </div>
+            ` : ''}
+
+            ${handTabsHtml}
+            ${setsBlockHtml}
+
+            <div class="eh-meta-grid">
+              <div>
+                <div class="field-lbl">Неделя</div>
+                <div class="eh-week-box">
+                  <button class="eh-step-btn" style="width:30px; height:30px;" data-action="eh-week-step" data-dir="-1">−</button>
+                  <strong style="font-size:13.5px;">Нед ${sh.week}</strong>
+                  <button class="eh-step-btn" style="width:30px; height:30px;" data-action="eh-week-step" data-dir="1">+</button>
+                </div>
+              </div>
+              <div>
+                <div class="field-lbl">Дата</div>
+                <input id="eh-date-inp" class="eh-date-inp" type="date" value="${esc(sh.date)}" data-action="eh-date" />
+              </div>
+            </div>
+
+            ${!isWarmup ? `
+              <div class="field-lbl">Ощущение</div>
+              <div class="eh-feel-row">
+                ${feels.map(f => `<button class="eh-feel-btn ${sh.effort === f.id ? 'active' : ''}" data-action="eh-feel" data-val="${f.id}">${f.lbl}</button>`).join('')}
+              </div>
+            ` : ''}
+
+            ${sh.elbowRisk ? `
+              <button class="btn btn-sm btn-block mb-10" style="${sh.elbowCared ? 'background:var(--heavy-bg); border-color:var(--heavy); color:var(--heavy);' : ''}" data-action="eh-elbow">
+                ${sh.elbowCared ? '✓ Беречь локоть (−20%) — включено' : 'Отметить «Беречь локоть (−20%)»'}
+              </button>
+            ` : ''}
+
+            <div class="field-lbl">Заметка</div>
+            <input id="eh-note-inp" class="eh-note-inp mb-12" type="text" placeholder="Комментарий к тренировке..." value="${esc(sh.note || '')}" data-action="eh-note" />
+          </div>
+
+          <button class="btn btn-primary btn-block" style="margin-top:8px; flex-shrink:0;" data-action="eh-save">Сохранить изменения</button>
         `;
       }
 
@@ -6255,6 +6629,117 @@
         ui.expandedSessions[k] = !ui.expandedSessions[k];
         render();
       }
+      else if (act === 'open-edit-hist') {
+        e.stopPropagation();
+        openEditHistorySheet(btn.dataset.ids);
+      }
+      else if (act === 'eh-hand') {
+        if (ui.sheet && ui.sheet.kind === 'edit-hist') {
+          ui.sheet.activeHand = btn.dataset.val;
+          renderSheet();
+        }
+      }
+      else if (act === 'eh-init-hand') {
+        const sh = ui.sheet;
+        if (!sh || sh.kind !== 'edit-hist') return;
+        const other = sh.activeHand === 'R' ? 'L' : 'R';
+        const src = sh.setsByHand[other];
+        sh.setsByHand[sh.activeHand] = src && src.length
+          ? src.map(s => ({ ...s }))
+          : [{ weight: 0, reps: 8, sec: sh.type === 'static' ? 15 : null, feel: 'ok', done: true }];
+        renderSheet();
+      }
+      else if (act === 'eh-copy-hand') {
+        const sh = ui.sheet;
+        if (!sh || sh.kind !== 'edit-hist' || !sh.isUni) return;
+        const src = sh.setsByHand[sh.activeHand];
+        if (!src || !src.length) return;
+        const dst = sh.activeHand === 'R' ? 'L' : 'R';
+        sh.setsByHand[dst] = src.map(s => ({ ...s }));
+        showToast(dst === 'L' ? 'Скопировано на левую руку' : 'Скопировано на правую руку');
+        renderSheet();
+      }
+      else if (act === 'eh-step-w') {
+        const sh = ui.sheet;
+        if (!sh || sh.kind !== 'edit-hist') return;
+        const arr = sh.setsByHand[sh.activeHand];
+        const idx = parseInt(btn.dataset.idx, 10);
+        const dir = parseInt(btn.dataset.dir, 10) || 0;
+        if (!arr || !arr[idx]) return;
+        const step = getEditWeightStep(sh.equipId);
+        arr[idx].weight = round2(Math.max(0, (Number(arr[idx].weight) || 0) + dir * step));
+        const sc = document.getElementById('eh-scroll');
+        const st = sc ? sc.scrollTop : 0;
+        renderSheet();
+        const sc2 = document.getElementById('eh-scroll');
+        if (sc2) sc2.scrollTop = st;
+      }
+      else if (act === 'eh-add-set') {
+        const sh = ui.sheet;
+        if (!sh || sh.kind !== 'edit-hist') return;
+        const arr = sh.setsByHand[sh.activeHand];
+        if (!arr) return;
+        const last = arr[arr.length - 1];
+        arr.push(last ? { ...last } : { weight: 0, reps: 8, sec: sh.type === 'static' ? 15 : null, feel: 'ok', done: true });
+        const sc = document.getElementById('eh-scroll');
+        const st = sc ? sc.scrollTop : 0;
+        renderSheet();
+        const sc2 = document.getElementById('eh-scroll');
+        if (sc2) sc2.scrollTop = st + 48;
+      }
+      else if (act === 'eh-del-set') {
+        const sh = ui.sheet;
+        if (!sh || sh.kind !== 'edit-hist') return;
+        const arr = sh.setsByHand[sh.activeHand];
+        const idx = parseInt(btn.dataset.idx, 10);
+        if (!arr || arr.length <= 1 || isNaN(idx)) return;
+        arr.splice(idx, 1);
+        const sc = document.getElementById('eh-scroll');
+        const st = sc ? sc.scrollTop : 0;
+        renderSheet();
+        const sc2 = document.getElementById('eh-scroll');
+        if (sc2) sc2.scrollTop = st;
+      }
+      else if (act === 'eh-wtype') {
+        if (ui.sheet && ui.sheet.kind === 'edit-hist') {
+          ui.sheet.weekType = btn.dataset.val;
+          renderSheet();
+        }
+      }
+      else if (act === 'eh-week-step') {
+        if (ui.sheet && ui.sheet.kind === 'edit-hist') {
+          const dir = parseInt(btn.dataset.dir, 10) || 0;
+          ui.sheet.week = Math.max(1, (ui.sheet.week || 1) + dir);
+          const sc = document.getElementById('eh-scroll');
+          const st = sc ? sc.scrollTop : 0;
+          renderSheet();
+          const sc2 = document.getElementById('eh-scroll');
+          if (sc2) sc2.scrollTop = st;
+        }
+      }
+      else if (act === 'eh-feel') {
+        if (ui.sheet && ui.sheet.kind === 'edit-hist') {
+          ui.sheet.effort = btn.dataset.val;
+          const sc = document.getElementById('eh-scroll');
+          const st = sc ? sc.scrollTop : 0;
+          renderSheet();
+          const sc2 = document.getElementById('eh-scroll');
+          if (sc2) sc2.scrollTop = st;
+        }
+      }
+      else if (act === 'eh-elbow') {
+        if (ui.sheet && ui.sheet.kind === 'edit-hist') {
+          ui.sheet.elbowCared = !ui.sheet.elbowCared;
+          const sc = document.getElementById('eh-scroll');
+          const st = sc ? sc.scrollTop : 0;
+          renderSheet();
+          const sc2 = document.getElementById('eh-scroll');
+          if (sc2) sc2.scrollTop = st;
+        }
+      }
+      else if (act === 'eh-save') {
+        saveEditHistorySheet();
+      }
       else if (act === 'del-sess' || act === 'del-ex-sess') {
         const msg = act === 'del-sess'
           ? 'Удалить эту тренировку целиком из истории?'
@@ -6792,6 +7277,33 @@
         }
       } else if (act === 'exf-field' && el.tagName === 'INPUT') {
         if (ui.exForm && el.dataset.field) ui.exForm[el.dataset.field] = el.value;
+      } else if (act === 'eh-w') {
+        const sh = ui.sheet;
+        if (sh && sh.kind === 'edit-hist') {
+          const arr = sh.setsByHand[sh.activeHand];
+          const idx = parseInt(el.dataset.idx, 10);
+          const v = parseFloat(String(el.value).replace(',', '.'));
+          if (arr && arr[idx] && !isNaN(v) && v >= 0) {
+            arr[idx].weight = round2(v);
+            updateEditHistTabLabels();
+          }
+        }
+      } else if (act === 'eh-r') {
+        const sh = ui.sheet;
+        if (sh && sh.kind === 'edit-hist') {
+          const arr = sh.setsByHand[sh.activeHand];
+          const idx = parseInt(el.dataset.idx, 10);
+          const v = parseInt(el.value, 10);
+          if (arr && arr[idx] && !isNaN(v) && v >= 0) {
+            if (sh.type === 'static') arr[idx].sec = Math.max(1, v);
+            else arr[idx].reps = v;
+            updateEditHistTabLabels();
+          }
+        }
+      } else if (act === 'eh-note') {
+        if (ui.sheet && ui.sheet.kind === 'edit-hist') ui.sheet.note = el.value;
+      } else if (act === 'eh-date') {
+        if (ui.sheet && ui.sheet.kind === 'edit-hist' && el.value) ui.sheet.date = el.value;
       }
     });
 
@@ -6800,6 +7312,10 @@
       if (!el) return;
       const act = el.dataset.action;
 
+      if (act === 'eh-date') {
+        if (ui.sheet && ui.sheet.kind === 'edit-hist' && el.value) ui.sheet.date = el.value;
+        return;
+      }
       if (act === 'exf-field') {
         if (!ui.exForm || !el.dataset.field) return;
         const fld = el.dataset.field;
