@@ -926,7 +926,7 @@
   (function() {
     'use strict';
 
-    // ==================== CONSTANTS & DEFAULT DATA (ArmPlan v2.2.0) ====================
+    // ==================== CONSTANTS & DEFAULT DATA (ArmPlan v2.2.1) ====================
     const STORAGE_KEY = 'armplan_zheka_state_v1';
     const IDB_NAME = 'ArmPlanZhekaDB';
     const IDB_STORE = 'kv';
@@ -2766,7 +2766,7 @@
         subHtml = `<div class="top-sub light"><span class="top-dot"></span>${daysLeft !== null && daysLeft >= 0 ? `До старта: ${daysLeft} дн.` : 'Дневник силы'}</div>`;
         title = 'Прогресс';
       } else if (ui.tab === 'gym') {
-        subHtml = `<div class="top-sub" style="color:var(--blue);">ArmPlan v2.2.0</div>`;
+        subHtml = `<div class="top-sub" style="color:var(--blue);">ArmPlan v2.2.1</div>`;
         title = 'Настройки и зал';
       }
 
@@ -3876,7 +3876,7 @@
         if (h.type === 'warmup') continue;
         const b = getBestPeakFromRecord(h);
         if (b.weight <= 0) continue;
-        const k = `${h.exerciseId}_${h.hand}`;
+        const k = `${h.exerciseId}_${h.hand}_${h.weekType || 'heavy'}`;
         const prev = bestByKey[k];
         if (!prev) {
           bestByKey[k] = { w: b.weight, r: b.reps, sec: b.sec, count: 1 };
@@ -4025,10 +4025,12 @@
       const allRecs = isUni ? [...recsR, ...recsL] : recsB;
       const lastTs = allRecs.reduce((m, r) => Math.max(m, r.ts || 0), 0);
 
-      // Lead hand series for delta calculation
+      // Lead hand series for delta calculation — compare only same weekType (heavy vs heavy, or light vs light)
       const leadRecs = isUni ? (recsR.length ? recsR : recsL) : recsB;
-      const heavyLead = leadRecs.filter(r => r.weekType === 'heavy');
-      const series = heavyLead.length >= 2 ? heavyLead : leadRecs;
+      const getRecWT = (r) => r.weekType || getEffectiveWeekType(ex, r.week || 1);
+      const heavyLead = leadRecs.filter(r => getRecWT(r) === 'heavy');
+      const lightLead = leadRecs.filter(r => getRecWT(r) === 'light');
+      const series = heavyLead.length >= 2 ? heavyLead : (lightLead.length >= 2 ? lightLead : []);
 
       let deltaText = '';
       let deltaCls = 'flat';
@@ -4042,7 +4044,9 @@
         else if (ex.type === 'static' && lastB.sec > firstB.sec) { deltaText = `+${lastB.sec - firstB.sec}с ▲`; deltaCls = 'up'; }
         else { deltaText = 'ровно'; deltaCls = 'flat'; }
       } else if (allRecs.length > 0) {
-        deltaText = '1 трен.';
+        if (heavyLead.length === 1 && lightLead.length === 1) deltaText = '1 тяж · 1 лёг';
+        else if (leadRecs.length === 1) deltaText = '1 трен.';
+        else deltaText = `${leadRecs.length} трен.`;
         deltaCls = 'flat';
       }
 
@@ -4145,7 +4149,7 @@
         if (!sessMap.has(key)) {
           sessMap.set(key, {
             key, date: h.date || '', week: h.week || 1, day: Number(h.day) || 0,
-            weekType: h.weekType || 'heavy', ts: h.ts || 0,
+            weekType: h.weekType || getEffectiveWeekType(ex, h.week || 1), ts: h.ts || 0,
             recR: null, recL: null, recBoth: null,
             ids: [], isPR: false, elbowCared: false, effort: h.effort || 'ok', note: ''
           });
@@ -4183,10 +4187,17 @@
       const kpiBestL = isUni ? bestOfPool('L') : { weight: 0, reps: 0, sec: 0 };
       const fmtBestShort = (b) => b.weight > 0 ? (isStatic ? `${fmtKg(b.weight)}×${b.sec || 15}с` : `${fmtKg(b.weight)}×${b.reps}`) : '—';
 
-      // Delta across filtered sessions
-      const leadPts = filtered.map(s => {
+      // Delta across comparable sessions (never mix heavy with light)
+      const deltaPool = (flt === 'all')
+        ? (() => {
+            const h = filtered.filter(s => s.weekType === 'heavy');
+            const l = filtered.filter(s => s.weekType === 'light');
+            return h.length >= 2 ? h : (l.length >= 2 ? l : []);
+          })()
+        : filtered;
+      const leadPts = deltaPool.map(s => {
         const rec = isUni ? (s.recR || s.recL) : s.recBoth;
-        return rec ? { week: s.week, best: getBestPeakFromRecord(rec) } : null;
+        return rec ? { week: s.week, weekType: s.weekType, best: getBestPeakFromRecord(rec) } : null;
       }).filter(Boolean);
       let deltaVal = '—';
       let deltaCol = 'var(--text)';
@@ -4196,7 +4207,8 @@
         const lastB = leadPts[leadPts.length - 1].best;
         const diffKg = round2(lastB.weight - firstB.weight);
         const spanWks = Math.max(1, (leadPts[leadPts.length - 1].week || 1) - (leadPts[0].week || 1));
-        deltaSub = spanWks > 1 ? `За ${spanWks} нед.` : `За ${leadPts.length} трен.`;
+        const modeTag = flt === 'all' ? (leadPts[0].weekType === 'heavy' ? ' (тяж.)' : ' (лёг.)') : '';
+        deltaSub = (spanWks > 1 ? `За ${spanWks} нед.` : `За ${leadPts.length} трен.`) + modeTag;
         if (diffKg >= 0.1) { deltaVal = `+${fmtKg(diffKg)} кг`; deltaCol = 'var(--ok-text)'; }
         else if (diffKg <= -0.1) { deltaVal = `−${fmtKg(Math.abs(diffKg))} кг`; deltaCol = 'var(--heavy)'; }
         else if (!isStatic && lastB.reps !== firstB.reps) {
@@ -4207,8 +4219,14 @@
           deltaVal = 'ровно';
           deltaCol = 'var(--muted)';
         }
-      } else if (leadPts.length === 1) {
-        deltaSub = '1 тренировка';
+      } else if (flt === 'all' && filtered.length >= 2) {
+        deltaVal = '—';
+        deltaCol = 'var(--muted)';
+        deltaSub = '1 тяж · 1 лёг';
+      } else if (filtered.length === 1) {
+        deltaVal = '—';
+        deltaCol = 'var(--muted)';
+        deltaSub = flt === 'heavy' ? '1 тяж. трен.' : (flt === 'light' ? '1 лёг. трен.' : '1 тренировка');
       }
 
       // 3rd KPI: Hand balance for uni, e1RM for both
@@ -4357,7 +4375,7 @@
             ${lineRHtml}
             ${dotsHtml}
           </svg>
-          ${pts.length === 1 ? '<div class="tiny muted" style="text-align:center; margin-top:4px;">После следующей тренировки появится линия тренда.</div>' : ''}
+          ${pts.length === 1 ? `<div class="tiny muted" style="text-align:center; margin-top:4px;">После следующей ${flt === 'heavy' ? 'тяжёлой ' : (flt === 'light' ? 'лёгкой ' : '')}тренировки появится линия тренда.</div>` : ''}
         `;
       }
 
@@ -4527,8 +4545,9 @@
         const maxE1RM = (hand) => {
           let maxV = 0, firstV = 0;
           const recs = allExRecs.filter(r => r.hand === hand);
-          const heavyHandRecs = recs.filter(r => r.weekType === 'heavy');
-          const pctPool = heavyHandRecs.length >= 2 ? heavyHandRecs : recs;
+          const heavyHandRecs = recs.filter(r => (r.weekType || getEffectiveWeekType(ex, r.week || 1)) === 'heavy');
+          const lightHandRecs = recs.filter(r => (r.weekType || getEffectiveWeekType(ex, r.week || 1)) === 'light');
+          const pctPool = heavyHandRecs.length >= 2 ? heavyHandRecs : (lightHandRecs.length >= 2 ? lightHandRecs : []);
           for (const r of recs) {
             for (const s of (r.sets || [])) {
               const e = calcE1RM(s.weight, s.reps);
