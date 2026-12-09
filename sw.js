@@ -1,4 +1,4 @@
-const CACHE_NAME = 'armplan-v14';
+const CACHE_NAME = 'armplan-v15';
 const ASSETS = [
   './',
   './index.html',

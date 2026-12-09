@@ -766,6 +766,8 @@
     .action-menu-btn .am-sub { font-size: 12px; font-weight: 500; color: var(--muted); display: block; margin-top: 1px; }
     .action-menu-btn.danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
     .action-menu-btn.danger .am-sub { color: var(--danger); opacity: 0.8; }
+    .action-menu-btn.accent { background: var(--purple-bg); border-color: var(--purple-border); color: var(--purple-text); }
+    .action-menu-btn.accent .am-sub { color: var(--purple-text); opacity: 0.85; }
 
     /* ==================== V2.2: PROGRESS TAB (VARIANT A) ==================== */
     .prog-summary-bar {
@@ -994,7 +996,7 @@
   (function() {
     'use strict';
 
-    // ==================== CONSTANTS & DEFAULT DATA (ArmPlan v2.2.2) ====================
+    // ==================== CONSTANTS & DEFAULT DATA (ArmPlan v2.2.3) ====================
     const STORAGE_KEY = 'armplan_zheka_state_v1';
     const IDB_NAME = 'ArmPlanZhekaDB';
     const IDB_STORE = 'kv';
@@ -2834,7 +2836,7 @@
         subHtml = `<div class="top-sub light"><span class="top-dot"></span>${daysLeft !== null && daysLeft >= 0 ? `До старта: ${daysLeft} дн.` : 'Дневник силы'}</div>`;
         title = 'Прогресс';
       } else if (ui.tab === 'gym') {
-        subHtml = `<div class="top-sub" style="color:var(--blue);">ArmPlan v2.2.2</div>`;
+        subHtml = `<div class="top-sub" style="color:var(--blue);">ArmPlan v2.2.3</div>`;
         title = 'Настройки и зал';
       }
 
@@ -5175,19 +5177,23 @@
       const q = (sh.search || '').trim().toLowerCase();
       const cat = sh.cat || 'all';
       const activeIds = new Set(getDayExercises(sh.day, sh.week).map(e => e.id));
+      const canKeepCurrent = Boolean(sh.mode === 'replace' && sh.isReplaced && sh.scope === 'forever');
 
       let list = state.exercises.filter(e => {
-        if (sh.mode === 'replace' && e.id === sh.origExId) return false;
+        if (sh.mode === 'replace' && e.id === sh.origExId && !canKeepCurrent) return false;
         if (cat === 'custom') return Boolean(e.isCustom);
         if (cat !== 'all') return (e.category || 'base') === cat;
         return true;
       });
       if (q) list = list.filter(e => e.name.toLowerCase().includes(q));
 
-      // Sort: user's custom exercises first, then not-yet-in-day, then rest
+      // Sort: current temp-replaced exercise first (when forever), then custom, then not-yet-in-day, then rest
       list.sort((a, b) => {
-        const aIn = activeIds.has(a.id) ? 1 : 0;
-        const bIn = activeIds.has(b.id) ? 1 : 0;
+        const aKeep = (canKeepCurrent && a.id === sh.origExId) ? 0 : 1;
+        const bKeep = (canKeepCurrent && b.id === sh.origExId) ? 0 : 1;
+        if (aKeep !== bKeep) return aKeep - bKeep;
+        const aIn = (activeIds.has(a.id) && !(canKeepCurrent && a.id === sh.origExId)) ? 1 : 0;
+        const bIn = (activeIds.has(b.id) && !(canKeepCurrent && b.id === sh.origExId)) ? 1 : 0;
         if (aIn !== bIn) return aIn - bIn;
         if (Boolean(a.isCustom) !== Boolean(b.isCustom)) return a.isCustom ? -1 : 1;
         return a.name.localeCompare(b.name, 'ru');
@@ -5198,7 +5204,8 @@
       }
 
       return list.map(ex => {
-        const alreadyIn = activeIds.has(ex.id);
+        const isKeepSelf = canKeepCurrent && ex.id === sh.origExId;
+        const alreadyIn = activeIds.has(ex.id) && !isKeepSelf;
         const eq = getEquip(ex.equipId);
         const days = getExerciseDays(ex.id);
         const hist = getHistoryFor(ex.id, ex.hands === 'uni' ? 'R' : 'both');
@@ -5224,7 +5231,7 @@
             ${alreadyIn ? `
               <span class="chip chip-muted" style="flex-shrink:0;">Уже в дне</span>
             ` : `
-              <button class="btn btn-xs btn-blue" data-action="sheet-pick-ex" data-id="${ex.id}" style="flex-shrink:0;">Выбрать</button>
+              <button class="btn btn-xs btn-blue" data-action="sheet-pick-ex" data-id="${ex.id}" style="flex-shrink:0;">${isKeepSelf ? 'Оставить' : 'Выбрать'}</button>
             `}
           </div>
         `;
@@ -5476,9 +5483,13 @@
         `;
       } else if (sh.kind === 'ex-menu') {
         const ex = getExerciseById(sh.exId);
+        const origEx = (sh.isReplaced && sh.slotId) ? getExerciseById(sh.slotId) : null;
         const dayArr = state.dayPlan[sh.day] || [];
         const canUp = !sh.inSession && !sh.isTempAdded && sh.planIdx > 0;
         const canDown = !sh.inSession && !sh.isTempAdded && sh.planIdx >= 0 && sh.planIdx < dayArr.length - 1;
+        const keepSub = sh.isReplaced
+          ? (origEx ? `Заменит «${esc(origEx.name)}» в постоянном плане` : `Закрепит замену в постоянном плане Дня ${sh.day}`)
+          : `Закрепит упражнение в постоянном плане Дня ${sh.day}`;
 
         inner = `
           <div class="sheet-head">
@@ -5490,6 +5501,13 @@
           </div>
 
           <div class="sheet-scroll">
+            ${(sh.isReplaced || sh.isTempAdded) ? `
+              <button class="action-menu-btn accent" data-action="menu-keep-forever">
+                <span>📌</span>
+                <span>Оставить в Дне ${sh.day} навсегда<span class="am-sub">${keepSub}</span></span>
+              </button>
+            ` : ''}
+
             <button class="action-menu-btn" data-action="menu-replace">
               <span>⇄</span>
               <span>Заменить упражнение<span class="am-sub">Выбрать любое другое из базы (на сегодня или навсегда)</span></span>
@@ -6868,12 +6886,26 @@
         render();
         window.scrollTo({ top: 0, behavior: 'instant' });
       }
+      else if (act === 'menu-keep-forever') {
+        const sh = ui.sheet;
+        if (!sh || sh.kind !== 'ex-menu') return;
+        if (sh.isReplaced) {
+          replaceExerciseInDay(sh.day, sh.week, sh.slotId, sh.exId, 'forever');
+        } else if (sh.isTempAdded) {
+          addExerciseToDay(sh.day, sh.week, sh.exId, 'forever');
+        }
+        const keptEx = getExerciseById(sh.exId);
+        ui.sheet = null;
+        saveState();
+        showToast(`Оставлено в Дне ${sh.day} навсегда${keptEx ? ': ' + keptEx.name : ''}`);
+        render();
+      }
       else if (act === 'menu-replace') {
         const sh = ui.sheet;
         if (!sh || sh.kind !== 'ex-menu') return;
         ui.sheet = {
           kind: 'picker', mode: 'replace', day: sh.day, week: sh.week,
-          slotId: sh.slotId, origExId: sh.exId,
+          slotId: sh.slotId, origExId: sh.exId, isReplaced: Boolean(sh.isReplaced),
           scope: 'today', search: '', cat: 'all', inSession: sh.inSession
         };
         renderSheet();
