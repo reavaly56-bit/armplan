@@ -996,11 +996,12 @@
   (function() {
     'use strict';
 
-    // ==================== CONSTANTS & DEFAULT DATA (ArmPlan v2.2.3) ====================
+    // ==================== CONSTANTS & DEFAULT DATA (ArmPlan v2.2.4) ====================
     const STORAGE_KEY = 'armplan_zheka_state_v1';
     const IDB_NAME = 'ArmPlanZhekaDB';
     const IDB_STORE = 'kv';
-    const APP_STATE_VERSION = 6;
+    const APP_STATE_VERSION = 7;
+    const BENCH_ID = 'd1_bench';
     const ELBOW_CARE_MULT = 0.80; // -20% on hook & wrist when elbow care is enabled
     const PEAK_BETWEEN_HANDS_REST = 45; // 0:45 pause between R and L on heavy peak sets (4-5)
 
@@ -1016,6 +1017,7 @@
       light:   'Бережная (50–60%)',
       every4:  '3 тяжёлые + 1 лёгкая'
     };
+    const BENCH_MODES = { alwaysHeavy: 'Всегда тяжёлый', ...DELOAD_MODES };
 
     const EX_CATEGORIES = {
       hook: 'Крюк / Кисть',
@@ -1077,7 +1079,7 @@
 
     const DEFAULT_EXERCISES = [
       // День 1 (6 упражнений — без стола)
-      { id: 'd1_bench',     day: 1, order: 1, category: 'base', name: 'Жим лёжа',                           equipId: 'barbell20',         hands: 'both', type: 'weight', elbowRisk: false, deloadMode: 'every4',  baselinePeak: {} },
+      { id: BENCH_ID,       day: 1, order: 1, category: 'base', name: 'Жим лёжа',                           equipId: 'barbell20',         hands: 'both', type: 'weight', elbowRisk: false, deloadMode: 'alwaysHeavy', baselinePeak: {} },
       { id: 'd1_ez_curl',   day: 1, order: 2, category: 'base', name: 'Бицепс (кривой гриф)',               equipId: 'barbell8',          hands: 'both', type: 'weight', elbowRisk: false, deloadMode: 'working', baselinePeak: {} },
       { id: 'd1_hook_mid',  day: 1, order: 3, category: 'hook', name: 'Работа в крюк (средний этаж)',       equipId: 'cable_main',        hands: 'uni',  type: 'weight', elbowRisk: true,  deloadMode: 'light',   baselinePeak: {} },
       { id: 'd1_db_curl',   day: 1, order: 4, category: 'base', name: 'Бицепс (гантелей)',                  equipId: 'dumbbells',         hands: 'uni',  type: 'weight', elbowRisk: false, deloadMode: 'working', baselinePeak: {} },
@@ -1319,7 +1321,7 @@
 
         const ref = DEFAULT_EX_MAP[ex.id];
         const copy = Object.assign({}, ex);
-        if (!copy.deloadMode) copy.deloadMode = ref ? ref.deloadMode : 'working';
+        if (!copy.deloadMode) copy.deloadMode = copy.id === BENCH_ID && oldVer < 7 ? 'every4' : (ref ? ref.deloadMode : 'working');
         if (!copy.category) copy.category = ref ? ref.category : (copy.elbowRisk ? 'hook' : 'base');
         if (copy.isCustom === undefined) copy.isCustom = !ref;
         if (oldVer < 2 && pronIds.has(copy.id)) copy.elbowRisk = false;
@@ -1433,6 +1435,13 @@
           }
         }
       }
+      // Upgrade the original 3+1 bench once. A later manual choice survives reloads.
+      if (oldVer < 7) {
+        const bench = merged.exercises.find(ex => ex.id === BENCH_ID);
+        if (bench && bench.type === 'weight' && bench.deloadMode === 'every4') {
+          setBenchMode(merged, bench, 'alwaysHeavy');
+        }
+      }
       return merged;
     }
 
@@ -1487,8 +1496,33 @@
     function getEffectiveWeekType(ex, weekNum) {
       if (ex.type === 'warmup') return 'warmup';
       const mode = ex.deloadMode || 'working';
+      if (mode === 'alwaysHeavy') return 'heavy';
       if (mode === 'every4') return ((weekNum - 1) % 4) === 3 ? 'light' : 'heavy';
       return getWeekType(weekNum, state.settings.startWeekType);
+    }
+
+    function setBenchMode(data, bench, mode) {
+      if (bench.deloadMode === mode) return;
+      const current = data.activeSession;
+      for (const [key, draft] of Object.entries(data.drafts)) {
+        const match = key.match(/^w(\d+)_(?:day(\d+)_)?d1_bench_(?:both|R|L)$/);
+        if (!match || !draft) continue;
+        const inSet = current?.active && current.exId === BENCH_ID && current.phase === 'working'
+          && current.week === +match[1] && (!match[2] || current.day === +match[2]);
+        const changed = draft.sets?.some((s, i) => s.done || (draft.baseSets?.[i] &&
+          (s.weight !== draft.baseSets[i].weight || s.reps !== draft.baseSets[i].reps)));
+        // Keep a started workout on its original plan, even when resumed after an update.
+        if (inSet || changed || draft.extraLog?.length || draft.note || draft.effortManual) {
+          if (!draft.benchMode) draft.benchMode = bench.deloadMode;
+        } else {
+          delete data.drafts[key];
+        }
+      }
+      bench.deloadMode = mode;
+    }
+
+    function benchModeFor(week, day) {
+      return state.drafts[draftKey(week, BENCH_ID, 'both', day)]?.benchMode;
     }
 
     function isElbowCared(ex, hand) {
@@ -1532,6 +1566,7 @@
       for (const k of Object.keys(state.drafts)) {
         if (!exId || k.includes(`_${exId}_`)) {
           const d = state.drafts[k];
+          if (d?.benchMode) continue;
           if (!d || !d.sets || (!d.sets.some(s => s.done) && !(d.extraLog && d.extraLog.length))) delete state.drafts[k];
         }
       }
@@ -1606,6 +1641,8 @@
         };
       }
 
+      const startedMode = ex.id === BENCH_ID && benchModeFor(targetWeek, options.day);
+      if (startedMode) ex = { ...ex, deloadMode: startedMode };
       const deloadMode = ex.deloadMode || 'working';
       const weekType = getEffectiveWeekType(ex, targetWeek);
       const elbowCared = !options.ignoreElbow && isElbowCared(ex, hand);
@@ -1722,7 +1759,8 @@
         // Count how many heavy weeks from lastHeavy.week to targetWeek (capped at 2!)
         let heavySteps = 0;
         for (let w = lastHeavy.week + 1; w <= targetWeek; w++) {
-          if (getEffectiveWeekType(ex, w) === 'heavy') heavySteps++;
+          const recordedType = ex.id === BENCH_ID && recsBefore.find(r => r.week === w)?.weekType;
+          if ((recordedType || getEffectiveWeekType(ex, w)) === 'heavy') heavySteps++;
         }
         const cappedSteps = Math.min(2, heavySteps);
 
@@ -2628,7 +2666,7 @@
     // Find next undone (setIdx, hand) in paired order: 0-R, 0-L, 1-R, 1-L, ...
     function findNextPairedSlot(ex, week, startSetIdx, startHand, day) {
       if (ex.hands === 'both') {
-        const plan = computePlan(ex, 'both', week);
+        const plan = computePlan(ex, 'both', week, { day });
         const draft = getOrInitDraft(ex, 'both', plan, week, day);
         for (let i = startSetIdx; i < draft.sets.length; i++) {
           if (!draft.sets[i].done) return { setIdx: i, hand: 'both' };
@@ -2749,8 +2787,7 @@
 
     function saveSingleHandRecord(ex, hand, week, day) {
       const effDay = resolveContextDay(day || ex.day);
-      const effWeekType = getEffectiveWeekType(ex, week);
-      const plan = computePlan(ex, hand, week);
+      const plan = computePlan(ex, hand, week, { day: effDay });
       const draft = getOrInitDraft(ex, hand, plan, week, effDay);
       const equip = getEquip(ex.equipId);
       const today = new Date().toISOString().slice(0, 10);
@@ -2780,8 +2817,8 @@
         date: today,
         ts: Date.now(),
         week,
-        weekType: effWeekType,
-        deloadMode: ex.deloadMode || 'working',
+        weekType: plan.weekType,
+        deloadMode: plan.deloadMode || ex.deloadMode || 'working',
         day: effDay,
         exerciseId: ex.id,
         exerciseName: ex.name,
@@ -2836,7 +2873,7 @@
         subHtml = `<div class="top-sub light"><span class="top-dot"></span>${daysLeft !== null && daysLeft >= 0 ? `До старта: ${daysLeft} дн.` : 'Дневник силы'}</div>`;
         title = 'Прогресс';
       } else if (ui.tab === 'gym') {
-        subHtml = `<div class="top-sub" style="color:var(--blue);">ArmPlan v2.2.3</div>`;
+        subHtml = `<div class="top-sub" style="color:var(--blue);">ArmPlan v2.2.4</div>`;
         title = 'Настройки и зал';
       }
 
@@ -2869,6 +2906,10 @@
       const dayItems = resolved.active;
       const skippedItems = resolved.skipped;
       const dayEx = dayItems.map(it => it.ex);
+      const bench = dayEx.find(e => e.id === BENCH_ID && e.type === 'weight');
+      const benchMode = bench && (benchModeFor(wk, day) || bench.deloadMode);
+      const benchHint = benchMode === 'alwaysHeavy' ? ' · жим тяжёлый'
+        : benchMode === 'every4' ? ' · жим 3+1' : '';
       const doneCount = dayEx.filter(e => isExerciseDoneOnWeek(e, wk, day)).length;
       const allDone = dayEx.length > 0 && doneCount === dayEx.length;
       const nextUndoneIdx = dayEx.findIndex(e => !isExerciseDoneOnWeek(e, wk, day));
@@ -2944,7 +2985,8 @@
           }
           if (plan.elbowCared) badges += '<span class="chip chip-heavy">−20%</span>';
           if (plan.progTag === '+1 повт') badges += '<span class="chip chip-blue">+1 повт</span>';
-          if (wType === 'light' && plan.weekType === 'heavy') badges += '<span class="chip chip-heavy">тяжёлая</span>';
+          if (ex.id === BENCH_ID && plan.deloadMode === 'alwaysHeavy') badges += '<span class="chip chip-heavy">тяжёлый</span>';
+          else if (wType === 'light' && plan.weekType === 'heavy') badges += '<span class="chip chip-heavy">тяжёлая</span>';
         }
 
         const needsCal = needsCalibrationForEx(ex, wk);
@@ -3008,7 +3050,7 @@
                 <span class="chip ${wType === 'heavy' ? 'chip-heavy' : 'chip-light'}">${wType === 'heavy' ? 'Тяжёлая' : 'Лёгкая'}</span>
               </div>
               <div class="week-sub">
-                ${wType === 'heavy' ? `Пирамида ${state.settings.heavyScheme}` : 'Разгрузка 10-10-8-8 · крюк 50–60% · жим 3+1'}
+                ${wType === 'heavy' ? `Пирамида ${state.settings.heavyScheme}` : 'Разгрузка 10-10-8-8 · крюк 50–60%' + benchHint}
               </div>
             </div>
             <button class="week-nav" data-action="week-next">›</button>
@@ -3876,14 +3918,15 @@
           else if (pR.weekType === 'light' && ex.deloadMode === 'light') badge = '<span class="chip chip-light">50–60%</span>';
           note = pR.stepNote || '';
         } else {
-          const p = computePlan(ex, 'both', ui.planWeek);
+          const p = computePlan(ex, 'both', ui.planWeek, { day: ui.planDay });
           if (p.needsCalibration) {
             detail = '<div class="small muted mt-6">Рабочий вес ещё не указан</div>';
           } else {
             detail = `<div class="plan-sets">${esc(p.sets.map(s => fmtSetShort(ex, s)).join(' → '))}</div>`;
           }
           if (p.elbowCared) badge = '<span class="chip chip-heavy">−20%</span>';
-          else if (p.weekType === 'light' && ex.deloadMode === 'every4') badge = '<span class="chip chip-light">разгрузка 3+1</span>';
+          else if (ex.id === BENCH_ID && p.deloadMode === 'alwaysHeavy') badge = '<span class="chip chip-heavy">тяжёлый</span>';
+          else if (p.weekType === 'light' && p.deloadMode === 'every4') badge = '<span class="chip chip-light">разгрузка 3+1</span>';
           else if (wType === 'light' && p.weekType === 'heavy') badge = '<span class="chip chip-heavy">тяжёлая</span>';
           else if (p.progTag === '+1 повт') badge = '<span class="chip chip-blue">+1 повт</span>';
           note = p.stepNote || '';
@@ -5103,7 +5146,7 @@
               <div class="mb-12">
                 <div class="field-lbl">Режим на лёгкой неделе</div>
                 <select id="exf-deload" data-action="exf-field" data-field="deloadMode">
-                  ${Object.entries(DELOAD_MODES).map(([k, lbl]) => `<option value="${k}" ${f.deloadMode === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
+                  ${Object.entries(f.exId === BENCH_ID ? BENCH_MODES : DELOAD_MODES).map(([k, lbl]) => `<option value="${k}" ${f.deloadMode === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
                 </select>
               </div>
 
@@ -5508,6 +5551,16 @@
               </button>
             ` : ''}
 
+            ${ex?.id === BENCH_ID && ex.type === 'weight' ? `
+              <button class="action-menu-btn accent" data-action="menu-bench-mode" role="switch" aria-checked="${ex.deloadMode === 'alwaysHeavy'}">
+                ${ICONS.dumbbell}
+                <span style="flex:1">Всегда тяжёлый жим<span class="am-sub">${ex.deloadMode === 'alwaysHeavy'
+                  ? 'Нажми, чтобы вернуть цикл 3+1'
+                  : 'Даже в лёгкие недели · ' + state.settings.heavyScheme}</span></span>
+                <span class="chip ${ex.deloadMode === 'alwaysHeavy' ? 'chip-heavy' : 'chip-muted'}">${ex.deloadMode === 'alwaysHeavy' ? 'Вкл' : 'Выкл'}</span>
+              </button>
+            ` : ''}
+
             <button class="action-menu-btn" data-action="menu-replace">
               <span>⇄</span>
               <span>Заменить упражнение<span class="am-sub">Выбрать любое другое из базы (на сегодня или навсегда)</span></span>
@@ -5827,7 +5880,7 @@
                   ${equipOpts.map(eq => `<option value="${eq.id}" ${eq.id === ex.equipId ? 'selected' : ''}>${esc(eq.name)}</option>`).join('')}
                 </select>
                 <select style="padding:7px 8px; font-size:12.5px;" data-action="ex-deload-mode" data-id="${ex.id}">
-                  ${Object.entries(DELOAD_MODES).map(([k, lbl]) => `<option value="${k}" ${(ex.deloadMode || 'working') === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
+                  ${Object.entries(ex.id === BENCH_ID ? BENCH_MODES : DELOAD_MODES).map(([k, lbl]) => `<option value="${k}" ${(ex.deloadMode || 'working') === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
                 </select>
               </div>
               <div class="grid-2 mt-8">
@@ -6886,6 +6939,20 @@
         render();
         window.scrollTo({ top: 0, behavior: 'instant' });
       }
+      else if (act === 'menu-bench-mode') {
+        const sh = ui.sheet;
+        if (sh?.kind !== 'ex-menu' || sh.exId !== BENCH_ID) return;
+        const ex = getExerciseById(sh.exId);
+        if (!ex || ex.type !== 'weight') return;
+        const heavy = ex.deloadMode !== 'alwaysHeavy';
+        setBenchMode(state, ex, heavy ? 'alwaysHeavy' : 'every4');
+        const keep = benchModeFor(sh.week, sh.day);
+        ui.sheet = null;
+        saveState();
+        render();
+        showToast((heavy ? 'Жим всегда тяжёлый' : 'Жим по схеме 3+1') +
+          (keep && keep !== ex.deloadMode ? ' со следующей тренировки' : ''));
+      }
       else if (act === 'menu-keep-forever') {
         const sh = ui.sheet;
         if (!sh || sh.kind !== 'ex-menu') return;
@@ -7159,7 +7226,8 @@
           ex.equipId = equipId;
           ex.hands = hands;
           ex.elbowRisk = isWarmup ? false : Boolean(f.elbowRisk);
-          ex.deloadMode = f.deloadMode || 'working';
+          if (ex.id === BENCH_ID) setBenchMode(state, ex, f.deloadMode || 'working');
+          else ex.deloadMode = f.deloadMode || 'working';
           if (isWarmup) {
             ex.warmupSets = Math.max(1, parseInt(f.warmupSets, 10) || 3);
             ex.warmupReps = Math.max(1, parseInt(f.warmupReps, 10) || 10);
@@ -7440,7 +7508,12 @@
       }
       else if (act === 'ex-deload-mode') {
         const ex = state.exercises.find(x => x.id === el.dataset.id);
-        if (ex) { ex.deloadMode = el.value; clearUntouchedDraftsFor(ex.id); saveState(); showToast('Режим разгрузки обновлён'); }
+        if (ex) {
+          if (ex.id === BENCH_ID) setBenchMode(state, ex, el.value);
+          else { ex.deloadMode = el.value; clearUntouchedDraftsFor(ex.id); }
+          saveState();
+          showToast('Режим разгрузки обновлён');
+        }
       }
       else if (act === 'ex-warmup') {
         const ex = state.exercises.find(x => x.id === el.dataset.id);
